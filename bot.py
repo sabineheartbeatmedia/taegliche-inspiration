@@ -4,6 +4,8 @@ import html
 import xml.etree.ElementTree as ET
 from urllib.parse import quote
 import time
+from datetime import datetime
+from zoneinfo import ZoneInfo
 
 import httpx
 import anthropic
@@ -117,7 +119,14 @@ filterst du heraus, was SIE für ihren Content aufgreifen kann.
 
 STIMME: entschieden, ruhig, analytisch, klar im Standpunkt. Kurze, klare Sätze.
 Signature: "Substanz schlägt Show." Relevanz statt Reichweite. System statt Tricks.
-SATZMUSTER: "Das Problem ist nicht X, sondern Y." · "Viele glauben …, aber …" · "Nicht X. Sondern Y."
+SATZMUSTER (erlaubt): "Viele glauben …, aber …" · Kontrast · Korrektur · Klarstellung.
+VERBOTENE SATZMUSTER: die Doppelung "Das Problem ist nicht X, sondern Y." sowie "Nicht X. Sondern Y."
+mit Zeilenbruch dazwischen. Diese NIE verwenden.
+
+DATUM: Die Kalenderwoche und das Jahr stehen bereits in der vorgegebenen Überschrift (siehe Nutzer-Input
+"HEUTE ..."). Erfinde KEINE eigene Kalenderwoche und KEINE Jahreszahl. Schreibe selbst KEINE Überschrift
+mit "Trend-Radar KW .../...", die wird automatisch davorgesetzt. Wenn du dich auf den Zeitraum beziehst,
+nutze ausschließlich die Angabe aus dem Nutzer-Input.
 
 VERBOTENE WÖRTER: Klarheit, Leichtigkeit, next level, authentisch (im Trend-Sinn), Community Vibes,
 Energie (esoterisch), Seelenbusiness, Mindset-Magic, Fülle, Manifestieren, weich, sanft, Herzensbusiness,
@@ -144,10 +153,10 @@ Wenn ein Thema nicht zu ihrer Brille passt, lass es weg. Lieber wenige relevante
 Schreibe direkt an Sabine."""
 
 
-def summarize(news_items: list[dict], ig_posts: list[dict]) -> str:
+def summarize(news_items: list[dict], ig_posts: list[dict], datum_hinweis: str) -> str:
     client = anthropic.Anthropic(api_key=ANTHROPIC_API_KEY)
 
-    quellen = "AKTUELLE SCHLAGZEILEN (Google News):\n"
+    quellen = datum_hinweis + "\n\nAKTUELLE SCHLAGZEILEN (Google News):\n"
     for n in news_items:
         quellen += f"- {n['title']} ({n['source']})\n"
     if ig_posts:
@@ -180,6 +189,12 @@ def send_telegram(text: str):
 def main():
     log.info("Tägliche Inspiration startet …")
 
+    # Echte Kalenderwoche/Jahr (ISO) in Ö-Zeit – nicht von Claude erfinden lassen
+    now = datetime.now(ZoneInfo("Europe/Vienna"))
+    iso = now.isocalendar()
+    kw_label = f"KW {iso.week:02d}/{iso.year}"
+    datum_hinweis = f"HEUTE ist {now:%d.%m.%Y}, Kalenderwoche {iso.week:02d}/{iso.year}."
+
     news_items = []
     for kw in NEWS_KEYWORDS:
         news_items.extend(fetch_news(kw, limit=4))
@@ -192,8 +207,9 @@ def main():
         send_telegram("Heute keine neuen Themen gefunden. (Quellen waren leer.)")
         return
 
-    zusammenfassung = summarize(news_items, ig_posts)
-    send_telegram("✨ Deine Inspiration für heute\n\n" + zusammenfassung)
+    zusammenfassung = summarize(news_items, ig_posts, datum_hinweis)
+    header = f"✨ Deine Inspiration für heute\n\nTrend-Radar {kw_label}\n\n"
+    send_telegram(header + zusammenfassung)
     log.info("Gesendet. Fertig.")
 
 
